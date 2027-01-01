@@ -110,6 +110,8 @@ extend-exclude = [
     "src/code-samples",
     # Nested Managed Deep Agent project with its own pyproject.toml.
     "docs-release-watch",
+    # Standalone community sandbox package with its own pyproject.toml.
+    "packages/langchain-tangle",
 ]
 
 
@@ -191,6 +193,7 @@ exclude = [
     "scripts/",
     "src/code-samples/",
     "docs-release-watch/",
+    "packages/langchain-tangle/",
 ]
 
 [tool.ty.rules]
