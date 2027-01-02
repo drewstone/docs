@@ -3,10 +3,10 @@
 Deep Agents sandbox backend for [Tangle](https://tangle.tools).
 
 `TangleSandbox` implements `SandboxBackendProtocol` by wrapping a running
-Tangle `SandboxInstance` from the [`tangle-sandbox`](https://pypi.org/project/tangle-sandbox/)
-Python SDK.
+Tangle `SandboxInstance` from [`tangle-sandbox`](https://pypi.org/project/tangle-sandbox/)
+0.2.1.
 
-This package is not published on PyPI yet.
+This package is ready to publish. It is not on PyPI yet.
 
 ## Docs listing
 
@@ -21,14 +21,16 @@ add a hosted MDX page for this package unless maintainers feature it.
 ## Install
 
 ```bash
-pip install deepagents tangle-sandbox
+pip install langchain-tangle
 ```
 
-Until `langchain-tangle` is published, install this directory:
+Until this package is published, install it from this directory:
 
 ```bash
 pip install ./packages/langchain-tangle
 ```
+
+The install pulls `tangle-sandbox>=0.2.1,<0.3.0`.
 
 ## Usage
 
@@ -52,6 +54,9 @@ with Sandbox() as client:  # reads TANGLE_API_KEY
 `agent=False` starts a sandbox without a coding agent. Omit it when the
 sandbox should also run Tangle coding agents through `box.prompt()`.
 
+`CreateSandboxOptions` in tangle-sandbox 0.2.1 has no `privilege` field. Do
+not pass `privilege` when creating the sandbox for this backend.
+
 Create a key at [id.tangle.tools/app/keys](https://id.tangle.tools/app/keys).
 SDK reference: [Python SDK](https://docs.tangle.tools/sandbox/sdk-python).
 
@@ -59,20 +64,26 @@ SDK reference: [Python SDK](https://docs.tangle.tools/sandbox/sdk-python).
 
 | Deep Agents method | Tangle SDK |
 | --- | --- |
-| `execute` | `SandboxInstance.exec(command, timeout_ms=...)` |
+| `execute` with a timeout of 1 to 600 seconds | `SandboxInstance.exec(command, timeout_ms=...)` |
+| `execute` with a longer timeout, the default 1800 second timeout, or `timeout=0` | `box.process.spawn`, then `logs()` and `wait()` |
 | `upload_files` | `fs.mkdir(..., recursive=True)` then `fs.upload_data(path, bytes)` |
 | `download_files` | `fs.download(path)`, which returns bytes when `local_path` is omitted |
 | `id` | `SandboxInstance.id` |
 
+Python `box.exec()` waits at most 600 seconds. See
+[Limits and timeouts](https://docs.tangle.tools/sandbox/limits).
+
+Filesystem calls accept relative workspace paths and absolute paths under
+`/home/agent`. Other absolute paths return `invalid_path`.
+
 `read`, `write`, and `upload_data` are documented on the
 [SandboxInstance](https://docs.tangle.tools/sandbox/sdk-python/instance) and
-[files](https://docs.tangle.tools/sandbox/files) pages. Commands run with bash.
-The SDK merges stderr into stdout, so `ExecResult.stderr` is empty.
+[files](https://docs.tangle.tools/sandbox/files) pages. `exec` runs the command
+with bash and merges stderr into stdout, so `ExecResult.stderr` is empty.
+`process.spawn` runs the command with `/bin/sh`.
 
 ## Gaps
 
-- TODO: `timeout=0` is not mapped. The Tangle Python SDK documents a default
-  `timeout_ms` of 30000 and does not document a no-timeout mode.
 - TODO: JavaScript `@tangle-network/sandbox` exists, but this package is
   Python only. A JS Deep Agents provider would wrap that SDK separately.
 - TODO: Standard `SandboxIntegrationTests` need a live `TANGLE_API_KEY` and
@@ -82,9 +93,10 @@ The SDK merges stderr into stdout, so `ExecResult.stderr` is empty.
 
 ## Tests
 
-Mocked unit tests cover `id`, `execute`, timeout mapping, upload, download,
-invalid paths, missing files, directory downloads, permission errors, and
-partial success. They do not call the Tangle API.
+Mocked unit tests cover `id`, short `exec` calls, long and untimed `spawn`
+calls, timeout mapping, upload, download, `/home/agent` path checks, missing
+files, directory downloads, permission errors, and partial success. They do
+not call the Tangle API.
 
 ```bash
 uv run --directory packages/langchain-tangle --group test pytest
@@ -92,3 +104,11 @@ uv run --directory packages/langchain-tangle --group test pytest
 
 Live `SandboxIntegrationTests` need `TANGLE_API_KEY` and are not part of this
 draft.
+
+## Build
+
+```bash
+uv build --directory packages/langchain-tangle
+```
+
+Do not publish from this draft.

@@ -9,6 +9,16 @@ license = { text = "MIT" }
 readme = "README.md"
 version = "0.0.1"
 requires-python = ">=3.11,<4.0"
+keywords = ["langchain", "deepagents", "sandbox", "tangle"]
+classifiers = [
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
     "deepagents>=0.7.33,<0.8.0",
     "tangle-sandbox>=0.2.1,<0.3.0",

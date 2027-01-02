@@ -28,22 +28,37 @@ if TYPE_CHECKING:
 _DEFAULT_TIMEOUT_SECONDS = 30 * 60
 """Default command timeout used when `execute()` is called without `timeout`."""
 
+_EXEC_MAX_TIMEOUT_SECONDS = 600
+"""Python `box.exec()` waits at most 600 seconds on tangle-sandbox 0.2.1."""
+
 _TIMEOUT_EXIT_CODE = 124
 """Exit code returned when a command exceeds its timeout."""
+
+_HOME = "/home/agent"
+"""Filesystem calls on tangle-sandbox 0.2.1 are limited to this directory."""
 
 _HTTP_FORBIDDEN = 403
 _HTTP_NOT_FOUND = 404
 
 
-def _is_absolute_sandbox_path(path: str) -> bool:
-    """Return whether `path` is an absolute POSIX path inside the sandbox."""
-    return path.startswith("/") and "\x00" not in path
+def _workspace_path(path: str) -> str | None:
+    """Return a path under `/home/agent`, or `None` when the path is not allowed."""
+    if not path or "\x00" in path:
+        return None
+    pure = PurePosixPath(path)
+    if ".." in pure.parts:
+        return None
+    if path.startswith("/"):
+        if path == _HOME or path.startswith(f"{_HOME}/"):
+            return path
+        return None
+    return path
 
 
 def _parent_directory(path: str) -> str | None:
-    """Return the parent directory of an absolute path, or `None` for `/`."""
+    """Return the parent directory of a workspace path, if one should be created."""
     parent = str(PurePosixPath(path).parent)
-    if parent in {"", ".", "/"}:
+    if parent in {"", ".", "/", _HOME}:
         return None
     return parent
 
@@ -70,6 +85,13 @@ def _map_file_error(error: BaseException) -> str:
     return str(error)
 
 
+def _is_timeout(error: BaseException) -> bool:
+    """Return whether the SDK reported a command timeout."""
+    if isinstance(error, SandboxTimeoutError):
+        return True
+    return isinstance(error, SandboxError) and error.code == "PROCESS_TIMEOUT"
+
+
 class TangleSandbox(BaseSandbox):
     """Tangle sandbox implementation conforming to `SandboxBackendProtocol`.
 
@@ -91,8 +113,8 @@ class TangleSandbox(BaseSandbox):
             timeout: Default command timeout in seconds when `execute()` is
                 called without an explicit `timeout`.
         """
-        if timeout <= 0:
-            msg = "timeout must be a positive number of seconds"
+        if timeout < 0:
+            msg = "timeout must be zero or a positive number of seconds"
             raise ValueError(msg)
         self._sandbox = sandbox
         self._default_timeout = timeout
@@ -113,25 +135,31 @@ class TangleSandbox(BaseSandbox):
         Args:
             command: Shell command string to execute.
             timeout: Maximum time in seconds to wait for the command to
-                complete. If `None`, uses the backend default. `0` is not
-                supported: the Tangle SDK requires a positive `timeout_ms`.
+                complete. If `None`, uses the backend default. `0` means no
+                timeout. Commands longer than 600 seconds, and untimed
+                commands, run through `box.process.spawn`.
         """
         effective_timeout = self._default_timeout if timeout is None else timeout
-        if effective_timeout <= 0:
-            msg = "timeout must be a positive number of seconds"
+        if effective_timeout < 0:
+            msg = "timeout must be zero or a positive number of seconds"
             raise ValueError(msg)
 
+        if effective_timeout == 0 or effective_timeout > _EXEC_MAX_TIMEOUT_SECONDS:
+            return self._execute_with_spawn(command, timeout=effective_timeout)
+        return self._execute_with_exec(command, timeout=effective_timeout)
+
+    def _execute_with_exec(self, command: str, *, timeout: int) -> ExecuteResponse:
+        """Run a command with `box.exec()`, which waits at most 600 seconds."""
         try:
-            result = self._sandbox.exec(
-                command,
-                timeout_ms=effective_timeout * 1000,
-            )
-        except SandboxTimeoutError:
-            return ExecuteResponse(
-                output=f"Command timed out after {effective_timeout} seconds",
-                exit_code=_TIMEOUT_EXIT_CODE,
-                truncated=False,
-            )
+            result = self._sandbox.exec(command, timeout_ms=timeout * 1000)
+        except (SandboxTimeoutError, SandboxError) as error:
+            if _is_timeout(error):
+                return ExecuteResponse(
+                    output=f"Command timed out after {timeout} seconds",
+                    exit_code=_TIMEOUT_EXIT_CODE,
+                    truncated=False,
+                )
+            raise
 
         output = result.stdout or ""
         if result.stderr:
@@ -142,18 +170,55 @@ class TangleSandbox(BaseSandbox):
             truncated=False,
         )
 
+    def _execute_with_spawn(self, command: str, *, timeout: int) -> ExecuteResponse:
+        """Run a long or untimed command with `box.process.spawn`."""
+        timeout_ms = None if timeout == 0 else timeout * 1000
+        try:
+            process = self._sandbox.process.spawn(command, timeout_ms=timeout_ms)
+            stdout: list[str] = []
+            stderr: list[str] = []
+            truncated = False
+            for entry in process.logs():
+                if entry.type == "stdout":
+                    stdout.append(entry.data)
+                elif entry.type == "stderr":
+                    stderr.append(entry.data)
+                elif entry.type == "gap":
+                    truncated = True
+            exit_code = process.wait()
+        except (SandboxTimeoutError, SandboxError) as error:
+            if _is_timeout(error):
+                label = "no timeout" if timeout == 0 else f"{timeout} seconds"
+                return ExecuteResponse(
+                    output=f"Command timed out after {label}",
+                    exit_code=_TIMEOUT_EXIT_CODE,
+                    truncated=False,
+                )
+            raise
+
+        output = "".join(stdout)
+        stderr_text = "".join(stderr)
+        if stderr_text:
+            output += f"\n<stderr>{stderr_text}</stderr>"
+        return ExecuteResponse(
+            output=output,
+            exit_code=exit_code,
+            truncated=truncated,
+        )
+
     def upload_files(self, files: list[tuple[str, bytes]]) -> list[FileUploadResponse]:
         """Upload files into the sandbox."""
         responses: list[FileUploadResponse] = []
         for path, content in files:
-            if not _is_absolute_sandbox_path(path):
+            workspace_path = _workspace_path(path)
+            if workspace_path is None:
                 responses.append(FileUploadResponse(path=path, error=INVALID_PATH))
                 continue
             try:
-                parent = _parent_directory(path)
+                parent = _parent_directory(workspace_path)
                 if parent is not None:
                     self._sandbox.fs.mkdir(parent, recursive=True)
-                self._sandbox.fs.upload_data(path, content)
+                self._sandbox.fs.upload_data(workspace_path, content)
             except (SandboxError, OSError, ValueError) as error:
                 responses.append(
                     FileUploadResponse(path=path, error=_map_file_error(error)),
@@ -166,7 +231,8 @@ class TangleSandbox(BaseSandbox):
         """Download files from the sandbox."""
         responses: list[FileDownloadResponse] = []
         for path in paths:
-            if not _is_absolute_sandbox_path(path):
+            workspace_path = _workspace_path(path)
+            if workspace_path is None:
                 responses.append(
                     FileDownloadResponse(
                         path=path,
@@ -176,13 +242,13 @@ class TangleSandbox(BaseSandbox):
                 )
                 continue
             try:
-                content = self._sandbox.fs.download(path)
+                content = self._sandbox.fs.download(workspace_path)
             except (SandboxError, OSError, ValueError) as error:
                 responses.append(
                     FileDownloadResponse(
                         path=path,
                         content=None,
-                        error=self._download_error(path, error),
+                        error=self._download_error(workspace_path, error),
                     ),
                 )
                 continue
