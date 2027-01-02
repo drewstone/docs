@@ -1,0 +1,64 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "langchain-tangle"
+description = "Tangle sandbox integration for Deep Agents"
+license = { text = "MIT" }
+readme = "README.md"
+version = "0.0.1"
+requires-python = ">=3.11,<4.0"
+keywords = ["langchain", "deepagents", "sandbox", "tangle"]
+classifiers = [
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "deepagents>=0.7.33,<0.8.0",
+    "tangle-sandbox>=0.2.1,<0.3.0",
+    # tangle-sandbox 0.2.1 imports httpx.Limits. httpx 1.0.dev builds omit it.
+    "httpx>=0.28.0,<1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["langchain_tangle"]
+
+[project.urls]
+Homepage = "https://tangle.tools"
+Documentation = "https://docs.tangle.tools/sandbox/sdk-python"
+
+[dependency-groups]
+test = [
+    "pytest>=9.0.0",
+    "pytest-asyncio>=0.25.0",
+    "ruff>=0.13.0",
+]
+
+[tool.pytest.ini_options]
+addopts = "--strict-markers --strict-config"
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 88
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "COM812",
+    "ISC001",
+    "ANN401",
+    "CPY001",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.extend-per-file-ignores]
+"tests/**/*.py" = ["D", "S101", "ANN", "PLR2004", "EM", "TRY003", "S108", "INP001"]
