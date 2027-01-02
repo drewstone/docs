@@ -8,6 +8,16 @@ Python SDK.
 
 This package is not published on PyPI yet.
 
+## Docs listing
+
+LangChain lists community sandbox packages after they are published. A hosted
+guide is only for packages with at least 50,000 monthly downloads, or packages
+that maintainers mark as featured. `langchain-tangle` meets neither condition.
+
+After publish, file an integration listing issue. The default result is an
+external listing that links to this README or the Tangle sandbox docs. Do not
+add a hosted MDX page for this package unless maintainers feature it.
+
 ## Install
 
 ```bash
@@ -72,6 +82,13 @@ The SDK merges stderr into stdout, so `ExecResult.stderr` is empty.
 
 ## Tests
 
+Mocked unit tests cover `id`, `execute`, timeout mapping, upload, download,
+invalid paths, missing files, directory downloads, permission errors, and
+partial success. They do not call the Tangle API.
+
 ```bash
 uv run --directory packages/langchain-tangle --group test pytest
 ```
+
+Live `SandboxIntegrationTests` need `TANGLE_API_KEY` and are not part of this
+draft.
